@@ -1,11 +1,12 @@
 import { useEffect } from "react";
 import { bootNightMotion } from "@/lib/night-motion.js";
 import { contact, media, projects, tools } from "@/lib/content";
+import { ToolIcons } from "./tool-icons";
 import { profile, records, selectedWork, skills } from "@/lib/portfolio";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const designCats = Array.from(new Set(projects.map((p) => p.category)));
-const nav = [["about", "About"], ["journey", "Journey"], ["work", "Work"], ["capabilities", "Capabilities"], ["projects", "Projects"]] as const;
+const nav = [["about", "About"], ["journey", "Journey"], ["work", "Work"], ["capabilities", "Capabilities"], ["toolkit", "Toolkit"], ["projects", "Projects"]] as const;
 const Arrow = () => (<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>);
 
 export function NightPortfolio() {
@@ -106,6 +107,11 @@ export function NightPortfolio() {
           <ul className="cap-list">
             {skills.map((s, i) => <li className="cap-row" data-reveal key={s.label}><span className="mono n">{String(i + 1).padStart(2, "0")}</span><h3>{s.label.split("/ ")[1]}</h3><p>{s.items.join(", ")}</p></li>)}
           </ul>
+        </div></section>
+
+        <section className="caps" id="toolkit" aria-labelledby="tk-h"><div className="wrap">
+          <header className="s-head"><p className="eyebrow mono" data-reveal><span className="dot" />Toolkit</p><h2 id="tk-h" data-split>Tools <em>I create with</em></h2></header>
+          <ToolIcons />
         </div></section>
 
         <section className="wins" id="projects" aria-labelledby="wins-h"><div className="wrap">
