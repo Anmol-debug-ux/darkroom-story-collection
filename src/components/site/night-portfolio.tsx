@@ -116,9 +116,9 @@ export function NightPortfolio() {
         </div></section>
 
         <section className="contact" id="contact" aria-labelledby="contact-h"><div className="wrap">
-          <div>
-            <p className="eyebrow mono" data-reveal><span className="dot" />Contact · Hire · Collaborate</p>
-            <h2 id="contact-h" data-split>Let’s create something <em>worth watching.</em></h2>
+          <p className="eyebrow mono" data-reveal><span className="dot" />Contact · Hire · Collaborate</p>
+          <h2 id="contact-h" data-split>Let’s create something <em>worth watching.</em></h2>
+          <div className="c-grid"><div className="c-left">
             <p className="c-lede">Open to creative and automation projects. If you have one, I want to hear about it.</p>
             <div className="mail-row"><a className="c-mail" href={`mailto:${contact.email}`}>{contact.email}</a><button className="copy mono" id="copyMail" type="button" aria-live="polite">Copy</button></div>
             <dl className="c-list"><div><dt className="mono">Location</dt><dd>{profile.city} · Remote</dd></div></dl>
@@ -134,7 +134,7 @@ export function NightPortfolio() {
             <div className="status" id="formOk" role="status" hidden>Your email app should open with the message ready to send.</div>
             <div className="status bad" id="formBad" role="alert" hidden />
           </form>
-        </div></section>
+        </div></div></section>
       </main>
 
       <footer className="foot"><div className="wrap">
