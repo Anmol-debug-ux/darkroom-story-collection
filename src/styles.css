@@ -4,6 +4,18 @@
 
 @custom-variant dark (&:is(.dark *));
 
+:root {
+  --tool-neutral: oklch(0.95 0.008 80);
+  --tool-green: oklch(0.69 0.14 165);
+  --tool-coral: oklch(0.72 0.13 42);
+  --tool-blue: oklch(0.73 0.12 235);
+  --tool-pink: oklch(0.73 0.16 350);
+  --tool-teal: oklch(0.76 0.12 190);
+  --tool-red: oklch(0.66 0.2 25);
+  --tool-orange: oklch(0.76 0.17 55);
+  --tool-tile-background: linear-gradient(160deg, color-mix(in srgb, var(--tool-neutral) 5%, transparent), transparent 60%);
+}
+
 @theme inline {
   --font-display: "Anton", "Impact", sans-serif;
   --font-sans: "Geist", system-ui, sans-serif;

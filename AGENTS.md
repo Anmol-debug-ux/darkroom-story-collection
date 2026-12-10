@@ -14,3 +14,4 @@
 - Restore original creative media through the shared content catalog and a separate gallery with accessible image and video dialogs; this prevents duplicate asset lists and preserves playable work.
 - Keep chatbot threads in a root-mounted in-memory session with route-derived IDs and no browser/database persistence; refresh intentionally clears conversations.
 - Use AI Elements for chat controls and a server-only Gemini connector stream; validate messages and keep credentials and provider diagnostics out of browser responses.
+- Render the toolkit from the shared tools catalog, using bundled brand paths and symbolic icons where brand paths are unavailable; this keeps every listed tool visible without remote image dependencies.
