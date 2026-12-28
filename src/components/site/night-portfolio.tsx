@@ -16,6 +16,13 @@ import {
 } from "@/lib/portfolio";
 import { fetchProjects, fetchQuantXplore, inquiryInputSchema, submitInquiry } from "@/lib/asai-db";
 import { isFirebaseConfigured } from "@/lib/firebase";
+import {
+  quantxploreCounts,
+  quantxploreEpisodes,
+  quantxploreMeta,
+  type QuantXploreEpisode,
+  type QuantXploreFormat,
+} from "@/lib/quantxplore-catalog";
 import { ToolIcons } from "./tool-icons";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -59,6 +66,11 @@ export function NightPortfolio() {
   const [channel, setChannel] = useState<YouTubeChannelInfo>(defaultQuantXploreChannel);
   const [ytVideos, setYtVideos] = useState<YouTubeVideoItem[]>(defaultQuantXploreVideos);
   const [preview, setPreview] = useState<PreviewItem | null>(null);
+  const [selectedEp, setSelectedEp] = useState<QuantXploreEpisode | null>(null);
+  const [qxFormat, setQxFormat] = useState<"all" | QuantXploreFormat>("all");
+  const [qxTopic, setQxTopic] = useState<string>("All");
+  const [qxQuery, setQxQuery] = useState<string>("");
+  const [qxShowAll, setQxShowAll] = useState<boolean>(false);
   const [copied, setCopied] = useState(false);
 
   // Contact form state (Firestore-backed with mailto fallback)
@@ -98,9 +110,12 @@ export function NightPortfolio() {
   }, []);
 
   useEffect(() => {
-    if (!preview) return;
+    if (!preview && !selectedEp) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPreview(null);
+      if (e.key === "Escape") {
+        setPreview(null);
+        setSelectedEp(null);
+      }
     };
     document.body.classList.add("lock");
     window.addEventListener("keydown", onKey);
@@ -108,7 +123,7 @@ export function NightPortfolio() {
       document.body.classList.remove("lock");
       window.removeEventListener("keydown", onKey);
     };
-  }, [preview]);
+  }, [preview, selectedEp]);
 
   async function handleCopyEmail() {
     try {
@@ -165,6 +180,23 @@ export function NightPortfolio() {
       setSubmitting(false);
     }
   }
+
+  const qxTopics = ["All", ...Array.from(new Set(quantxploreEpisodes.map((e) => e.topic)))];
+  const filteredEpisodes = quantxploreEpisodes.filter((ep) => {
+    if (qxFormat !== "all" && ep.format !== qxFormat) return false;
+    if (qxTopic !== "All" && ep.topic !== qxTopic) return false;
+    if (qxQuery.trim()) {
+      const q = qxQuery.trim().toLowerCase();
+      return (
+        ep.title.toLowerCase().includes(q) ||
+        ep.code.toLowerCase().includes(q) ||
+        ep.topic.toLowerCase().includes(q) ||
+        ep.style.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+  const visibleEpisodes = qxShowAll ? filteredEpisodes : filteredEpisodes.slice(0, 9);
 
   const mailtoHref = `mailto:${contact.email}?subject=${encodeURIComponent(form.subject || "Project Inquiry — Asai")}&body=${encodeURIComponent(form.message ? `${form.message}\n\n— ${form.name} (${form.email})` : "")}`;
 
@@ -487,7 +519,7 @@ export function NightPortfolio() {
                 </dl>
               </div>
 
-              {ytVideos.length > 0 ? (
+              {ytVideos.length > 0 && (
                 <div className="qx-videos">
                   {ytVideos.map((vid) => (
                     <a
@@ -523,14 +555,118 @@ export function NightPortfolio() {
                     </a>
                   ))}
                 </div>
+              )}
+
+              <div className="qx-pipeline">
+                <span className="mono">Brand Palette</span>
+                <span className="qx-swatches" aria-label="QuantXplore palette">
+                  {quantxploreMeta.brandPalette.map((hex) => (
+                    <i key={hex} style={{ background: hex }} title={hex} />
+                  ))}
+                </span>
+                <span>· {quantxploreMeta.language}</span>
+                <span>· {quantxploreMeta.productionWindow}</span>
+              </div>
+
+              <div className="qx-controls">
+                <div className="qx-tabs" role="group" aria-label="Filter QuantXplore format">
+                  {(
+                    [
+                      ["all", `All (${quantxploreCounts.total})`],
+                      ["short", `Shorts (${quantxploreCounts.shorts})`],
+                      ["long", `Long-Form (${quantxploreCounts.longForm})`],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={qxFormat === key}
+                      onClick={() => {
+                        setQxFormat(key);
+                        setQxShowAll(false);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="search"
+                  className="qx-search"
+                  value={qxQuery}
+                  onChange={(e) => setQxQuery(e.target.value)}
+                  placeholder="Search 52 episodes (e.g. ISRO, Quantum, AI)…"
+                  aria-label="Search QuantXplore episodes"
+                />
+              </div>
+
+              <div className="qx-topic-row" role="group" aria-label="Filter QuantXplore topic">
+                {qxTopics.map((topic) => (
+                  <button
+                    key={topic}
+                    type="button"
+                    aria-pressed={qxTopic === topic}
+                    onClick={() => {
+                      setQxTopic(topic);
+                      setQxShowAll(false);
+                    }}
+                  >
+                    {topic}
+                  </button>
+                ))}
+              </div>
+
+              {visibleEpisodes.length > 0 ? (
+                <div className="qx-ep-grid">
+                  {visibleEpisodes.map((ep) => (
+                    <button
+                      type="button"
+                      key={ep.id}
+                      className="qx-ep"
+                      onClick={() => setSelectedEp(ep)}
+                    >
+                      <div className="qx-ep-top">
+                        <span className={`qx-ep-code${ep.format === "long" ? " long" : ""}`}>
+                          {ep.code}
+                        </span>
+                        <span className="qx-ep-dur">{ep.duration ?? ep.date}</span>
+                      </div>
+                      <h4>{ep.title}</h4>
+                      <div className="qx-ep-meta">
+                        {ep.topic} · {ep.date}
+                        <br />
+                        {ep.style}
+                      </div>
+                    </button>
+                  ))}
+                </div>
               ) : (
                 <div className="qx-empty">
-                  <span>{channel.status}</span>
-                  <Link className="ul mono" to="/admin">
-                    Manage in Asai Admin →
-                  </Link>
+                  <span>No episodes match your current filter.</span>
+                  <button
+                    type="button"
+                    className="ul mono"
+                    onClick={() => {
+                      setQxFormat("all");
+                      setQxTopic("All");
+                      setQxQuery("");
+                    }}
+                  >
+                    Reset filters
+                  </button>
                 </div>
               )}
+
+              <div className="qx-more-wrap">
+                {filteredEpisodes.length > 9 && (
+                  <button type="button" className="btn" onClick={() => setQxShowAll((v) => !v)}>
+                    {qxShowAll ? "Show fewer" : `Show all ${filteredEpisodes.length} episodes`}
+                  </button>
+                )}
+                <Link className="ul mono" to="/admin" style={{ color: "var(--mute)" }}>
+                  Add live YouTube links in Asai Admin →
+                </Link>
+              </div>
             </div>
           </div>
         </section>
@@ -1011,6 +1147,98 @@ export function NightPortfolio() {
               <img src={preview.image} alt={preview.title} />
             )}
             {preview.description && <p className="asai-modal-desc">{preview.description}</p>}
+          </div>
+        </div>
+      )}
+
+      {selectedEp && (
+        <div
+          className="asai-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedEp.title}
+          onClick={() => setSelectedEp(null)}
+        >
+          <div className="asai-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="asai-modal-head">
+              <div>
+                <span className={`qx-ep-code${selectedEp.format === "long" ? " long" : ""}`}>
+                  {selectedEp.code} ·{" "}
+                  {selectedEp.format === "long" ? "LONG-FORM 16:9" : "SHORT 9:16"}
+                </span>
+                <h3 style={{ marginTop: ".65rem" }}>{selectedEp.title}</h3>
+              </div>
+              <button
+                type="button"
+                className="asai-modal-close"
+                aria-label="Close episode details"
+                onClick={() => setSelectedEp(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {selectedEp.description && <p className="asai-modal-desc">{selectedEp.description}</p>}
+            <dl className="qx-ep-meta-list">
+              <div>
+                <dt className="mono">Topic</dt>
+                <dd>{selectedEp.topic}</dd>
+              </div>
+              <div>
+                <dt className="mono">Date</dt>
+                <dd>{selectedEp.date}</dd>
+              </div>
+              <div>
+                <dt className="mono">Specs</dt>
+                <dd>
+                  {selectedEp.resolution}
+                  {selectedEp.duration ? ` · ${selectedEp.duration}` : ""}
+                </dd>
+              </div>
+              <div>
+                <dt className="mono">Style</dt>
+                <dd>{selectedEp.style}</dd>
+              </div>
+              {selectedEp.voice && (
+                <div>
+                  <dt className="mono">Voice</dt>
+                  <dd>{selectedEp.voice}</dd>
+                </div>
+              )}
+              <div>
+                <dt className="mono">Status</dt>
+                <dd>{selectedEp.status}</dd>
+              </div>
+            </dl>
+            {selectedEp.altTitles && selectedEp.altTitles.length > 0 && (
+              <>
+                <p
+                  className="mono"
+                  style={{ marginTop: "1rem", color: "var(--mute)", fontSize: ".65rem" }}
+                >
+                  Alternative Titles
+                </p>
+                <ul className="qx-alt-list">
+                  {selectedEp.altTitles.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {selectedEp.hashtags && selectedEp.hashtags.length > 0 && (
+              <div className="qx-hashtags">
+                {selectedEp.hashtags.map((h) => (
+                  <span key={h}>{h}</span>
+                ))}
+              </div>
+            )}
+            {selectedEp.sourceNote && (
+              <p
+                className="mono"
+                style={{ marginTop: "1rem", color: "var(--mute)", fontSize: ".66rem" }}
+              >
+                Source: {selectedEp.sourceNote}
+              </p>
+            )}
           </div>
         </div>
       )}

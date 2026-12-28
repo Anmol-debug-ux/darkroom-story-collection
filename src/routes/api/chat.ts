@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { chatInput, CHAT_MODEL, providerError, readSSE } from "@/lib/chat-policy";
 import { defaultQuantXploreChannel, profile, records, selectedWork, skills } from "@/lib/portfolio";
+import { quantxploreCounts, quantxploreEpisodes, quantxploreMeta } from "@/lib/quantxplore-catalog";
 
 const chunkSchema = z.object({
   error: z.object({ code: z.number().optional() }).optional(),
@@ -61,7 +62,12 @@ export const Route = createFileRoute("/api/chat")({
           );
         }
 
-        const systemText = `You are the Asai AI assistant, representing Anmol Srivastava's studio (Asai — ${profile.site}), not Anmol himself. Answer general questions, coding, and creative requests clearly and accurately. Be concise unless detail is requested. Match the user's language (English or Hinglish/Hindi). Ask for clarification when needed. Admit uncertainty; never invent facts, subscriber counts, video titles, or claim live web access. For questions about Asai or Anmol, use only this verified public portfolio: ${JSON.stringify({ profile, selectedWork, quantxploreChannel: defaultQuantXploreChannel, skills, records })}. Never invent pricing or availability. Never provide a phone number. Use Markdown for readable responses.`;
+        const qxSummary = {
+          meta: quantxploreMeta,
+          counts: quantxploreCounts,
+          episodes: quantxploreEpisodes.map((e) => `${e.code}: ${e.title} (${e.topic})`),
+        };
+        const systemText = `You are the Asai AI assistant, representing Anmol Srivastava's studio (Asai — ${profile.site}), not Anmol himself. Answer general questions, coding, and creative requests clearly and accurately. Be concise unless detail is requested. Match the user's language (English or Hinglish/Hindi). Ask for clarification when needed. Admit uncertainty; never invent facts, subscriber counts, public YouTube URLs, or claim live web access. For questions about Asai, Anmol, or QuantXplore, use only this verified public portfolio: ${JSON.stringify({ profile, selectedWork, quantxploreChannel: defaultQuantXploreChannel, quantxplore: qxSummary, skills, records })}. Never invent pricing or availability. Never provide a phone number. Use Markdown for readable responses.`;
 
         const payload = JSON.stringify({
           systemInstruction: { parts: [{ text: systemText }] },

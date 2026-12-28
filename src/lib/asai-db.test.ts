@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { inquiryInputSchema, projectSchema, youtubeVideoSchema } from "./asai-db";
 import { selectedWork } from "./portfolio";
+import { quantxploreCounts, quantxploreEpisodes } from "./quantxplore-catalog";
 
 describe("Asai Firestore validation schemas", () => {
   it("accepts a valid contact inquiry", () => {
@@ -41,5 +42,11 @@ describe("Asai Firestore validation schemas", () => {
         order: 1,
       }).success,
     ).toBe(false);
+  });
+
+  it("ships complete unique QuantXplore catalog (46 Shorts + 6 Long-Form)", () => {
+    expect(quantxploreCounts).toEqual({ total: 52, shorts: 46, longForm: 6 });
+    const ids = new Set(quantxploreEpisodes.map((e) => e.id));
+    expect(ids.size).toBe(52);
   });
 });

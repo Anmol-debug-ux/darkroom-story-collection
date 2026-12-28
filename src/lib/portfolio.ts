@@ -141,17 +141,19 @@ export const selectedWork: ShippedProject[] = [
   {
     id: "quantxplore-youtube",
     title: "QuantXplore YouTube Channel",
-    category: "AI SHORTS CHANNEL",
+    category: "AI EXPLAINER CHANNEL",
     year: "2026",
-    status: "Active",
+    status: "52 Produced",
     summary:
-      "Autonomous short-form video channel fueled by Gemini scripting pipelines and automated publishing via QuantXplore AutoScheduler.",
+      "Autonomous Hindi/Hinglish documentary explainer channel (Science · Tech · Space · AI · Quantum · Geopolitics) powered by a 6+1 agent Gemini production pipeline and QuantXplore AutoScheduler.",
     points: [
-      "End-to-end automated workflow: ideation, scripting, storyboard, QA report & metadata extraction",
-      "Scheduled publishing slots in IST with automated synthetic-media compliance",
-      "Manage channel details & video entries live from the Asai Firebase Studio (/admin)",
+      "46 vertical Shorts (1080×1920, 30 FPS) + 6 Long-Form episodes (1920×1080) produced Dec 12–28, 2026",
+      "5-part HPSPC script framework with Hybrid Paper-Photo × Dark-Telemetry visual system & custom BGM",
+      "YPP-compliant packaging: synthetic media disclosed, Private-first upload, hi-IN voices (Charon/Puck/Fenrir)",
     ],
-    tags: ["YouTube Shorts", "AI Video", "Gemini", "Automation"],
+    tags: ["46 Shorts", "6 Long-Form", "Gemini Pipeline", "HPSPC", "Hinglish"],
+    href: "https://quantxplore-autoscheduler.vercel.app",
+    linkLabel: "Open AutoScheduler",
     featured: true,
     order: 5,
   },
@@ -159,16 +161,24 @@ export const selectedWork: ShippedProject[] = [
 
 export const defaultQuantXploreChannel: YouTubeChannelInfo = {
   name: "QuantXplore",
-  tagline: "Autonomous AI Short-Form Video Pipeline",
+  tagline: "SCIENCE • TECH • SPACE EXPLAINERS",
   description:
-    "Powered by Asai & QuantXplore AutoScheduler — turning Gemini-authored scripts, storyboards, and QA metadata into scheduled YouTube Shorts.",
-  themes: ["AI Short Videos", "Autonomous Publishing", "Science & Tech Explainers"],
-  cadence: "Scheduled IST slots — 9:00 AM · 12:00 PM · 3:00 PM",
-  status: "Channel info & video catalog pending sync from Gemini pinned chat",
+    "Autonomous Hindi/Hinglish documentary channel covering AI, space, quantum computing, cybersecurity, semiconductors, and global trade — produced by a 6+1 agent Gemini pipeline (HPSPC + Hybrid Paper-Photo × Dark-Telemetry) and scheduled through QuantXplore AutoScheduler.",
+  themes: [
+    "AI & Chips",
+    "Space & ISRO",
+    "Quantum Computing",
+    "Cybersecurity",
+    "Deep-Tech & Materials",
+    "India & Global Trade",
+  ],
+  cadence: "46 Shorts + 6 Long-Form episodes (Dec 12–28, 2026)",
+  status: "All 52 episodes packaged for Private upload via QuantXplore AutoScheduler",
   stats: [
-    { label: "Pipeline", value: "Gemini → AutoScheduler" },
-    { label: "Schedule", value: "3 Daily IST Slots" },
-    { label: "Compliance", value: "Synthetic Media Locked" },
+    { label: "Shorts Produced", value: "46 Episodes (PROJECT_001–046)" },
+    { label: "Long-Form (16:9)", value: "6 Episodes (LONG_001–006)" },
+    { label: "Pipeline", value: "6+1 AI Agents · HPSPC" },
+    { label: "Compliance", value: "Private · Synthetic Disclosed" },
   ],
 };
 
