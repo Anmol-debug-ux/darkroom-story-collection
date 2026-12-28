@@ -1,460 +1,686 @@
-// Ported motion engine from the reference site. Call once after the homepage mounts.
+// Motion engine for Asai (Anmol Srivastava). Returns a cleanup function for React StrictMode & route transitions.
 // @ts-nocheck
-export function bootNightMotion(TO) {
-  'use strict';
+export function bootNightMotion() {
+  "use strict";
 
   const root = document.documentElement;
+  const ac = new AbortController();
+  const { signal } = ac;
+  const intervals = [];
+  const timeouts = [];
+  const observers = [];
+  let rafIds = [];
+  const trackTimeout = (fn, ms) => {
+    const id = setTimeout(fn, ms);
+    timeouts.push(id);
+    return id;
+  };
+  const trackInterval = (fn, ms) => {
+    const id = setInterval(fn, ms);
+    intervals.push(id);
+    return id;
+  };
+  const trackRaf = (fn) => {
+    const id = requestAnimationFrame(fn);
+    rafIds.push(id);
+    return id;
+  };
+  const restoreSplit = [];
+
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
-  const safe = fn => { try { return fn(); } catch (e) { return null; } };
-  root.classList.add('booted');
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const fine = matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const safe = (fn) => {
+    try {
+      return fn();
+    } catch {
+      return null;
+    }
+  };
+  root.classList.add("booted");
 
-  /* ---------- text splitting ---------- */
-  function splitChars(el, cls = 'ch') {
+  /* ---------- text splitting (reversible on cleanup) ---------- */
+  function splitChars(el, cls = "ch") {
+    if (!el || el.dataset.splitDone === "1") return;
+    const origHtml = el.innerHTML;
+    const text = el.textContent || "";
+    el.dataset.splitDone = "1";
+    restoreSplit.push(() => {
+      el.innerHTML = origHtml;
+      delete el.dataset.splitDone;
+    });
+    el.textContent = "";
     let i = 0;
-    const text = el.textContent;
-    el.textContent = '';
-    [...text].forEach(c => {
-      const s = document.createElement('span');
-      s.className = cls; s.style.setProperty('--i', i++); s.textContent = c;
+    [...text].forEach((c) => {
+      const s = document.createElement("span");
+      s.className = cls;
+      s.style.setProperty("--i", i++);
+      s.textContent = c === " " ? "\u00A0" : c;
       el.append(s);
     });
   }
-  /* words wrapped in masks, characters inside — keeps the space between words */
+
   function splitNameChars(el, cls) {
-    const words = el.textContent.trim().split(/\s+/);
+    if (!el || el.dataset.splitDone === "1") return;
+    const origHtml = el.innerHTML;
+    const words = (el.textContent || "").trim().split(/\s+/);
+    el.dataset.splitDone = "1";
+    restoreSplit.push(() => {
+      el.innerHTML = origHtml;
+      delete el.dataset.splitDone;
+    });
     let i = 0;
-    el.textContent = '';
+    el.textContent = "";
     words.forEach((w, wi) => {
-      const wrap = document.createElement('span'); wrap.className = 'ld-w';
-      [...w].forEach(c => {
-        const s = document.createElement('span');
-        s.className = cls; s.style.setProperty('--i', i++); s.textContent = c;
+      const wrap = document.createElement("span");
+      wrap.className = "ld-w";
+      [...w].forEach((c) => {
+        const s = document.createElement("span");
+        s.className = cls;
+        s.style.setProperty("--i", i++);
+        s.textContent = c;
         wrap.append(s);
       });
       el.append(wrap);
-      if (wi < words.length - 1) el.append(' ');
+      if (wi < words.length - 1) el.append(" ");
     });
   }
+
   function splitWords(el, cls, inner) {
-    let i = 0;
-    const walk = node => [...node.childNodes].forEach(n => {
-      if (n.nodeType === 3) {
-        const frag = document.createDocumentFragment();
-        n.textContent.split(/(\s+)/).forEach(part => {
-          if (!part) return;
-          if (/^\s+$/.test(part)) { frag.append(' '); return; }
-          const w = document.createElement('span'); w.className = cls;
-          if (inner) { const s = document.createElement('span'); s.textContent = part; s.style.setProperty('--i', i++); w.append(s); }
-          else w.textContent = part;
-          frag.append(w);
-        });
-        n.replaceWith(frag);
-      } else if (n.nodeType === 1) walk(n);
+    if (!el || el.dataset.splitDone === "1") return 0;
+    const origHtml = el.innerHTML;
+    el.dataset.splitDone = "1";
+    restoreSplit.push(() => {
+      el.innerHTML = origHtml;
+      delete el.dataset.splitDone;
     });
+    let i = 0;
+    const walk = (node) =>
+      [...node.childNodes].forEach((n) => {
+        if (n.nodeType === 3) {
+          const frag = document.createDocumentFragment();
+          n.textContent.split(/(\s+)/).forEach((part) => {
+            if (!part) return;
+            if (/^\s+$/.test(part)) {
+              frag.append(" ");
+              return;
+            }
+            const w = document.createElement("span");
+            w.className = cls;
+            if (inner) {
+              const s = document.createElement("span");
+              s.textContent = part;
+              s.style.setProperty("--i", i++);
+              w.append(s);
+            } else {
+              w.textContent = part;
+            }
+            frag.append(w);
+          });
+          n.replaceWith(frag);
+        } else if (n.nodeType === 1) {
+          walk(n);
+        }
+      });
     walk(el);
     return i;
   }
-  $$('.hero h1 .ln').forEach(l => splitChars(l));
-  $$('[data-split]').forEach(h => { h.setAttribute('aria-label', h.textContent.trim().replace(/\s+/g, ' ')); splitWords(h, 'sw', true); $$('.sw', h).forEach(w => w.setAttribute('aria-hidden', 'true')); });
-  const statement = $('[data-scrub]');
-  if (statement) splitWords(statement, 'w', false);
-  const sWords = statement ? $$('.w', statement) : [];
-  const wordmark = $('.wordmark');
-  if (wordmark) {
-    const lines = wordmark.innerHTML.split(/<br\s*\/?>/i).map(t => t.trim()).filter(Boolean);
-    wordmark.textContent = '';
-    lines.forEach(t => {
-      const ln = document.createElement('span'); ln.className = 'ln'; ln.textContent = t;
-      wordmark.append(ln); splitChars(ln, 'wc');
+
+  $$(".hero h1 .ln").forEach((l) => splitChars(l));
+  $$("[data-split]").forEach((h) => {
+    h.setAttribute("aria-label", (h.textContent || "").trim().replace(/\s+/g, " "));
+    splitWords(h, "sw", true);
+    $$(".sw", h).forEach((w) => w.setAttribute("aria-hidden", "true"));
+  });
+  const statement = $("[data-scrub]");
+  if (statement) splitWords(statement, "w", false);
+  const sWords = statement ? $$(".w", statement) : [];
+  const wordmark = $(".wordmark");
+  if (wordmark && wordmark.dataset.splitDone !== "1") {
+    const origHtml = wordmark.innerHTML;
+    wordmark.dataset.splitDone = "1";
+    restoreSplit.push(() => {
+      wordmark.innerHTML = origHtml;
+      delete wordmark.dataset.splitDone;
+    });
+    const lines = origHtml
+      .split(/<br\s*\/?>/i)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    wordmark.textContent = "";
+    lines.forEach((t) => {
+      const ln = document.createElement("span");
+      ln.className = "ln";
+      ln.textContent = t;
+      wordmark.append(ln);
+      splitChars(ln, "wc");
     });
   }
-  $$('.stats .stat').forEach((s, i) => s.style.setProperty('--i', i));
-  $$('.menu li').forEach((li, i) => li.style.setProperty('--i', i));
+  $$(".stats .stat").forEach((s, i) => s.style.setProperty("--i", i));
+  $$(".menu li").forEach((li, i) => li.style.setProperty("--i", i));
 
   /* ---------- hero: coordinated entrance ---------- */
   let heroStarted = false;
   let wordTimer = 0;
   function startHero() {
-    if (heroStarted) return; heroStarted = true;
-    $$('.h-up').forEach((el, i) => el.style.setProperty('--d', (0.62 + i * 0.12) + 's'));
-    root.classList.add('ready');
+    if (heroStarted || signal.aborted) return;
+    heroStarted = true;
+    $$(".h-up").forEach((el, i) => el.style.setProperty("--d", 0.62 + i * 0.12 + "s"));
+    root.classList.add("ready");
     startWords();
   }
   function startWords() {
-    const items = $$('.words b');
+    const items = $$(".words b");
     if (!items.length) return;
     let idx = 0;
-    items[0].classList.add('on');
+    items.forEach((el, i) => el.classList.toggle("on", i === 0));
     if (reduced || items.length < 2) return;
     const tick = () => {
-      const prev = items[idx]; idx = (idx + 1) % items.length;
-      prev.classList.remove('on'); prev.classList.add('out');
-      items[idx].classList.add('on');
-      setTimeout(() => prev.classList.remove('out'), 900);
+      const prev = items[idx];
+      idx = (idx + 1) % items.length;
+      prev.classList.remove("on");
+      prev.classList.add("out");
+      items[idx].classList.add("on");
+      trackTimeout(() => prev.classList.remove("out"), 900);
     };
-    const run = () => { clearInterval(wordTimer); wordTimer = setInterval(tick, 2400); };
+    const run = () => {
+      clearInterval(wordTimer);
+      wordTimer = trackInterval(tick, 2400);
+    };
     run();
-    document.addEventListener('visibilitychange', () => document.hidden ? clearInterval(wordTimer) : run());
+    document.addEventListener(
+      "visibilitychange",
+      () => (document.hidden ? clearInterval(wordTimer) : run()),
+      { signal },
+    );
   }
 
   /* ---------- loader (cannot get stuck: hard timeout) ---------- */
-  const loader = $('#loader');
-  const ldNum = $('#ldNum');
-  const seen = false; /* intro plays on every load; any click/key/scroll skips it */
+  const loader = $("#loader");
+  const ldNum = $("#ldNum");
+  const seen = safe(() => sessionStorage.getItem("asai-seen") === "1") || false;
   let loaderDone = false;
   function finishLoader() {
-    if (loaderDone) return; loaderDone = true;
-    safe(() => sessionStorage.setItem('pf-seen', '1'));
-    document.body.classList.remove('lock');
+    if (loaderDone || signal.aborted) return;
+    loaderDone = true;
+    safe(() => sessionStorage.setItem("asai-seen", "1"));
+    document.body.classList.remove("lock");
     if (loader) {
-      loader.classList.add('done');
-      const kill = () => loader.remove();
-      loader.addEventListener('animationend', kill, { once: true });
-      setTimeout(kill, 1400);
+      loader.classList.add("done");
+      const kill = () => loader.style.setProperty("display", "none");
+      loader.addEventListener("animationend", kill, { once: true, signal });
+      trackTimeout(kill, 1400);
     }
-    setTimeout(startHero, loader ? 120 : 0);
+    trackTimeout(startHero, loader ? 120 : 0);
   }
   function runLoader() {
-    if (!loader || reduced || seen) { if (loader) loader.remove(); finishLoader(); return; }
-    document.body.classList.add('lock');
-    const nameEl = $('.ld-name', loader);
-    if (nameEl) splitNameChars(nameEl, 'lc');
-    loader.classList.add('split');
-    let assetsReady = false, skip = false;
-    /* any deliberate input skips the wait — visitors are never held back */
-    const skipEvents = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
-    const onSkip = () => { skip = true; };
-    skipEvents.forEach(ev => addEventListener(ev, onSkip, { passive: true, once: true }));
-    const img = $('.hb-img');
+    if (!loader || reduced || seen) {
+      if (loader) loader.style.setProperty("display", "none");
+      finishLoader();
+      return;
+    }
+    document.body.classList.add("lock");
+    const nameEl = $(".ld-name", loader);
+    if (nameEl) splitNameChars(nameEl, "lc");
+    loader.classList.add("split");
+    let assetsReady = false;
+    let skip = false;
+    const skipEvents = ["pointerdown", "keydown", "wheel", "touchstart"];
+    const onSkip = () => {
+      skip = true;
+    };
+    skipEvents.forEach((ev) => addEventListener(ev, onSkip, { passive: true, once: true, signal }));
+    const img = $(".hb-img");
     Promise.all([
       document.fonts && document.fonts.ready,
-      img && img.decode ? img.decode().catch(() => {}) : null
-    ]).then(() => { assetsReady = true; });
-    const t0 = performance.now(), MIN = 2500;
-    const step = now => {
-      if (loaderDone) return;
+      img && img.decode ? img.decode().catch(() => {}) : null,
+    ]).then(() => {
+      assetsReady = true;
+    });
+    const t0 = performance.now();
+    const MIN = 1800;
+    const step = (now) => {
+      if (loaderDone || signal.aborted) return;
       const t = clamp((now - t0) / MIN, 0, 1);
       const eased = 1 - Math.pow(1 - t, 3);
-      const p = skip ? 1 : assetsReady ? eased : Math.min(eased, .92);
-      loader.style.setProperty('--p', p.toFixed(3));
-      if (ldNum) ldNum.textContent = String(Math.round(p * 100)).padStart(3, '0');
-      if (p >= 1) { skipEvents.forEach(ev => removeEventListener(ev, onSkip)); return setTimeout(finishLoader, skip ? 0 : 120); }
-      requestAnimationFrame(step);
+      const p = skip ? 1 : assetsReady ? eased : Math.min(eased, 0.92);
+      loader.style.setProperty("--p", p.toFixed(3));
+      if (ldNum) ldNum.textContent = String(Math.round(p * 100)).padStart(3, "0");
+      if (p >= 1) {
+        skipEvents.forEach((ev) => removeEventListener(ev, onSkip));
+        return trackTimeout(finishLoader, skip ? 0 : 120);
+      }
+      trackRaf(step);
     };
-    requestAnimationFrame(step);
-    setTimeout(finishLoader, 5200);
+    trackRaf(step);
+    trackTimeout(finishLoader, 4200);
   }
 
   /* ---------- clock ---------- */
-  const clock = $('#clock');
+  const clock = $("#clock");
   if (clock) {
-    const fmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
-    const tick = () => { clock.textContent = fmt.format(new Date()); };
-    tick(); setInterval(tick, 30000);
+    const fmt = new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: "Asia/Kolkata",
+    });
+    const tick = () => {
+      clock.textContent = fmt.format(new Date());
+    };
+    tick();
+    trackInterval(tick, 30000);
   }
 
-  /* ---------- nav: indicator, scroll-spy, hide-on-scroll, menu ---------- */
-  const top = $('#top'), nav = $('.nav'), ind = $('.nav .ind');
-  const navLinks = $$('.nav a[data-spy]');
+  /* ---------- nav: indicator, scroll-spy, menu ---------- */
+  const top = $("#top");
+  const nav = $(".nav");
+  const ind = $(".nav .ind");
+  const navLinks = $$(".nav a[data-spy]");
   let activeLink = null;
   let hoverLink = null;
   function placeInd() {
     if (!ind) return;
     const t = hoverLink || activeLink;
-    if (!t) { ind.style.opacity = 0; return; }
+    if (!t) {
+      ind.style.opacity = 0;
+      return;
+    }
     ind.style.opacity = 1;
-    ind.style.width = t.offsetWidth + 'px';
-    ind.style.translate = (t.offsetLeft) + 'px 0';
+    ind.style.width = t.offsetWidth + "px";
+    ind.style.translate = t.offsetLeft + "px 0";
   }
-  const setHover = a => {
+  const setHover = (a) => {
     if (a === hoverLink) return;
     hoverLink = a;
-    nav && nav.classList.toggle('hov', !!a);
-    navLinks.forEach(l => l.classList.toggle('hv', l === a));
+    nav && nav.classList.toggle("hov", !!a);
+    navLinks.forEach((l) => l.classList.toggle("hv", l === a));
     placeInd();
   };
   if (nav) {
-    navLinks.forEach(a => {
-      a.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') setHover(a); });
-      a.addEventListener('focus', () => { if (a.matches(':focus-visible')) setHover(a); });
-      a.addEventListener('blur', () => setHover(null));
+    navLinks.forEach((a) => {
+      a.addEventListener(
+        "pointerenter",
+        (e) => {
+          if (e.pointerType !== "touch") setHover(a);
+        },
+        { signal },
+      );
+      a.addEventListener(
+        "focus",
+        () => {
+          if (a.matches(":focus-visible")) setHover(a);
+        },
+        { signal },
+      );
+      a.addEventListener("blur", () => setHover(null), { signal });
     });
-    nav.addEventListener('pointerleave', () => setHover(null));
+    nav.addEventListener("pointerleave", () => setHover(null), { signal });
   }
   const visibleSections = new Set();
-  const spyEls = navLinks.map(a => document.getElementById(a.dataset.spy)).filter(Boolean);
-  if ('IntersectionObserver' in window) {
-    const spy = new IntersectionObserver(es => {
-      es.forEach(e => e.isIntersecting ? visibleSections.add(e.target.id) : visibleSections.delete(e.target.id));
-      const cur = [...spyEls].reverse().find(s => visibleSections.has(s.id));
-      activeLink = cur ? navLinks.find(a => a.dataset.spy === cur.id) : null;
-      navLinks.forEach(a => { const on = a === activeLink; a.classList.toggle('active', on); on ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'); });
-      placeInd();
-    }, { rootMargin: '-45% 0px -50% 0px' });
-    spyEls.forEach(s => spy.observe(s));
+  const spyEls = navLinks.map((a) => document.getElementById(a.dataset.spy)).filter(Boolean);
+  if ("IntersectionObserver" in window) {
+    const spy = new IntersectionObserver(
+      (es) => {
+        es.forEach((e) =>
+          e.isIntersecting ? visibleSections.add(e.target.id) : visibleSections.delete(e.target.id),
+        );
+        const cur = [...spyEls].reverse().find((s) => visibleSections.has(s.id));
+        activeLink = cur ? navLinks.find((a) => a.dataset.spy === cur.id) : null;
+        navLinks.forEach((a) => {
+          const on = a === activeLink;
+          a.classList.toggle("active", on);
+          on ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current");
+        });
+        placeInd();
+      },
+      { rootMargin: "-45% 0px -50% 0px" },
+    );
+    spyEls.forEach((s) => spy.observe(s));
+    observers.push(spy);
   }
 
-  const burger = $('#burger'), menu = $('#menu');
-  let menuOpen = false, lastFocus = null, menuTimer = 0;
+  const burger = $("#burger");
+  const menu = $("#menu");
+  let menuOpen = false;
+  let lastFocus = null;
+  let menuTimer = 0;
   function setMenu(open) {
-    if (!menu || open === menuOpen) return;
+    if (!menu || !burger || open === menuOpen) return;
     menuOpen = open;
-    burger.setAttribute('aria-expanded', open);
-    burger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    burger.setAttribute("aria-expanded", String(open));
+    burger.setAttribute("aria-label", open ? "Close menu" : "Open menu");
     clearTimeout(menuTimer);
     if (open) {
       lastFocus = document.activeElement;
-      menu.hidden = false; void menu.offsetWidth;
-      menu.classList.add('open');
-      document.body.classList.add('lock');
-      top.classList.remove('hide');
-      const first = $('a', menu); first && setTimeout(() => first.focus({ preventScroll: true }), 50);
+      menu.hidden = false;
+      void menu.offsetWidth;
+      menu.classList.add("open");
+      document.body.classList.add("lock");
+      top && top.classList.remove("hide");
+      const first = $("a", menu);
+      first && trackTimeout(() => first.focus({ preventScroll: true }), 50);
     } else {
-      menu.classList.remove('open');
-      document.body.classList.remove('lock');
-      menuTimer = setTimeout(() => { menu.hidden = true; }, reduced ? 0 : 850);
+      menu.classList.remove("open");
+      document.body.classList.remove("lock");
+      menuTimer = trackTimeout(
+        () => {
+          menu.hidden = true;
+        },
+        reduced ? 0 : 850,
+      );
       lastFocus && lastFocus.focus && burger.focus({ preventScroll: true });
     }
   }
   if (burger && menu) {
-    burger.addEventListener('click', () => setMenu(!menuOpen));
-    $$('a', menu).forEach(a => a.addEventListener('click', () => setMenu(false)));
-    document.addEventListener('keydown', e => {
-      if (!menuOpen) return;
-      if (e.key === 'Escape') return setMenu(false);
-      if (e.key === 'Tab') {
-        const f = [burger, ...$$('a', menu)];
-        const i = f.indexOf(document.activeElement);
-        if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
-        else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
-      }
-    });
+    burger.addEventListener("click", () => setMenu(!menuOpen), { signal });
+    $$("a", menu).forEach((a) => a.addEventListener("click", () => setMenu(false), { signal }));
+    document.addEventListener(
+      "keydown",
+      (e) => {
+        if (!menuOpen) return;
+        if (e.key === "Escape") return setMenu(false);
+        if (e.key === "Tab") {
+          const f = [burger, ...$$("a", menu)];
+          const i = f.indexOf(document.activeElement);
+          if (e.shiftKey && i <= 0) {
+            e.preventDefault();
+            f[f.length - 1].focus();
+          } else if (!e.shiftKey && i === f.length - 1) {
+            e.preventDefault();
+            f[0].focus();
+          }
+        }
+      },
+      { signal },
+    );
   }
-  matchMedia('(min-width: 861px)').addEventListener('change', e => e.matches && setMenu(false));
+  const mqDesktop = matchMedia("(min-width: 861px)");
+  mqDesktop.addEventListener("change", (e) => e.matches && setMenu(false), { signal });
 
   /* ---------- reveals (once) ---------- */
-  const revealEls = $$('[data-reveal], [data-split], .card, .wordmark');
-  if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver(es => es.forEach(e => {
-      if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
-    }), { threshold: .12, rootMargin: '0px 0px -8% 0px' });
-    revealEls.forEach(el => io.observe(el));
-  } else revealEls.forEach(el => el.classList.add('in'));
-
-  /* ---------- counters ---------- */
-  const nums = $$('.num[data-count]');
-  const fmtNum = (el, v) => { const d = +el.dataset.dec; el.textContent = el.dataset.pre + v.toFixed(d) + el.dataset.suf; };
-  if (nums.length && 'IntersectionObserver' in window && !reduced) {
-    nums.forEach(n => fmtNum(n, 0));
-    const co = new IntersectionObserver(es => es.forEach(e => {
-      if (!e.isIntersecting) return;
-      co.unobserve(e.target);
-      const el = e.target, end = +el.dataset.count, t0 = performance.now(), D = 1600;
-      const step = now => {
-        const t = clamp((now - t0) / D, 0, 1);
-        fmtNum(el, end * (t === 1 ? 1 : 1 - Math.pow(2, -10 * t)));
-        if (t < 1) requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    }), { threshold: .6 });
-    nums.forEach(n => co.observe(n));
+  const revealEls = $$("[data-reveal], [data-split], .card, .wordmark");
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver(
+      (es) =>
+        es.forEach((e) => {
+          if (e.isIntersecting) {
+            e.target.classList.add("in");
+            io.unobserve(e.target);
+          }
+        }),
+      { threshold: 0.12, rootMargin: "0px 0px -8% 0px" },
+    );
+    revealEls.forEach((el) => io.observe(el));
+    observers.push(io);
+  } else {
+    revealEls.forEach((el) => el.classList.add("in"));
   }
 
-  /* ---------- scroll loop: progress, rail, statement scrub, parallax, bar ---------- */
-  const progress = $('#progress'), rail = $('#railFill'), steps = $('#steps');
-  const para = reduced ? [] : $$('[data-parallax]');
-  const heroBg = $('.hero-bg');
-  /* recognition: rail fill, lit dots, focus blur */
-  const winList = $('.win-list'), wins = $$('.win');
+  /* ---------- scroll loop ---------- */
+  const progress = $("#progress");
+  const rail = $("#railFill");
+  const steps = $("#steps");
+  const para = reduced ? [] : $$("[data-parallax]");
+  const heroBg = $(".hero-bg");
+  const winList = $(".win-list");
+  const wins = $$(".win");
   function winFx(vh) {
     if (!winList || !wins.length) return;
-    if (reduced) { winList.style.setProperty('--p', 1); wins.forEach(w => w.classList.add('lit')); return; }
+    if (reduced) {
+      winList.style.setProperty("--p", "1");
+      wins.forEach((w) => w.classList.add("lit"));
+      return;
+    }
     const lr = winList.getBoundingClientRect();
-    if (lr.bottom < -vh * .5 || lr.top > vh * 1.5) return;
-    const fy = vh * .5;
-    winList.style.setProperty('--p', clamp((fy - lr.top) / lr.height, 0, 1).toFixed(4));
-    let best = null, bd = Infinity;
-    wins.forEach(w => {
-      const r = w.getBoundingClientRect(), d = Math.abs(r.top + r.height / 2 - fy);
-      w.style.setProperty('--f', clamp((d - r.height * .5) / (vh * .38), 0, 1).toFixed(2));
-      w.classList.toggle('lit', r.top + 36 < fy);
-      if (d < bd) { bd = d; best = w; }
+    if (lr.bottom < -vh * 0.5 || lr.top > vh * 1.5) return;
+    const fy = vh * 0.5;
+    winList.style.setProperty("--p", clamp((fy - lr.top) / lr.height, 0, 1).toFixed(4));
+    let best = null;
+    let bd = Infinity;
+    wins.forEach((w) => {
+      const r = w.getBoundingClientRect();
+      const d = Math.abs(r.top + r.height / 2 - fy);
+      w.style.setProperty("--f", clamp((d - r.height * 0.5) / (vh * 0.38), 0, 1).toFixed(2));
+      w.classList.toggle("lit", r.top + 36 < fy);
+      if (d < bd) {
+        bd = d;
+        best = w;
+      }
     });
-    wins.forEach(w => w.classList.toggle('on', w === best && bd < vh * .35));
+    wins.forEach((w) => w.classList.toggle("on", w === best && bd < vh * 0.35));
   }
-  let lastY = scrollY, ticking = false;
+  let ticking = false;
   function onScroll() {
     ticking = false;
-    const y = scrollY, vh = innerHeight;
+    if (signal.aborted) return;
+    const y = scrollY;
+    const vh = innerHeight;
     const max = root.scrollHeight - vh;
-    progress && progress.style.setProperty('--p', max > 0 ? (y / max).toFixed(4) : 0);
-    root.classList.toggle('scrolled', y > 80);
-    if (top) {
-      top.classList.toggle('solid', y > 20);
+    progress && progress.style.setProperty("--p", max > 0 ? (y / max).toFixed(4) : "0");
+    root.classList.toggle("scrolled", y > 80);
+    if (top) top.classList.toggle("solid", y > 20);
+    if (heroBg && !reduced) {
+      heroBg.style.setProperty("--hs", clamp(y / (vh * 0.9), 0, 1).toFixed(3));
     }
-    lastY = y;
-    if (heroBg && !reduced) heroBg.style.setProperty('--hs', clamp(y / (vh * .9), 0, 1).toFixed(3));
     if (steps && rail) {
       const r = steps.getBoundingClientRect();
-      rail.style.setProperty('--p', clamp((vh * .62 - r.top) / r.height, 0, 1).toFixed(4));
+      rail.style.setProperty("--p", clamp((vh * 0.62 - r.top) / r.height, 0, 1).toFixed(4));
     }
     winFx(vh);
-    if (sWords.length && !reduced) {
+    if (sWords.length && !reduced && statement) {
       const r = statement.getBoundingClientRect();
-      const p = clamp((vh * .88 - r.top) / (r.height + vh * .38), 0, 1);
+      const p = clamp((vh * 0.88 - r.top) / (r.height + vh * 0.38), 0, 1);
       const n = Math.round(p * sWords.length * 1.04);
-      sWords.forEach((w, i) => w.classList.toggle('on', i < n));
+      sWords.forEach((w, i) => w.classList.toggle("on", i < n));
     }
-    para.forEach(img => {
+    para.forEach((img) => {
       const box = img.parentElement.getBoundingClientRect();
       if (box.bottom < -50 || box.top > vh + 50) return;
       const off = box.top + box.height / 2 - vh / 2;
-      const m = box.height * .045;
-      img.style.setProperty('--py', clamp(-off * .035, -m, m).toFixed(1) + 'px');
+      const m = box.height * 0.045;
+      img.style.setProperty("--py", clamp(-off * 0.035, -m, m).toFixed(1) + "px");
     });
   }
-  const req = () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } };
-  addEventListener('scroll', req, { passive: true });
-  addEventListener('resize', () => { req(); placeInd(); }, { passive: true });
+  const req = () => {
+    if (!ticking) {
+      ticking = true;
+      trackRaf(onScroll);
+    }
+  };
+  addEventListener("scroll", req, { passive: true, signal });
+  addEventListener(
+    "resize",
+    () => {
+      req();
+      placeInd();
+    },
+    { passive: true, signal },
+  );
   onScroll();
 
-  /* ---------- contact: glass sheen follows the pointer ---------- */
-  const glassForm = $('.c-form');
+  /* ---------- contact: glass sheen follows pointer ---------- */
+  const glassForm = $(".c-form");
   if (glassForm && fine && !reduced) {
-    glassForm.addEventListener('pointermove', e => {
-      const r = glassForm.getBoundingClientRect();
-      glassForm.style.setProperty('--gx', (e.clientX - r.left).toFixed(0) + 'px');
-      glassForm.style.setProperty('--gy', (e.clientY - r.top).toFixed(0) + 'px');
-      glassForm.classList.add('spot');
-    }, { passive: true });
-    glassForm.addEventListener('pointerleave', () => glassForm.classList.remove('spot'));
-  }
-
-  /* ---------- hero: pointer-reactive depth (fine pointers only) ---------- */
-  if (heroBg && !reduced && matchMedia('(hover:hover) and (pointer:fine)').matches) {
-    const hero = heroBg.parentElement;
-    hero.addEventListener('pointermove', e => {
-      const r = hero.getBoundingClientRect();
-      heroBg.style.setProperty('--mx', (((e.clientX - r.left) / r.width) * 2 - 1).toFixed(3));
-      heroBg.style.setProperty('--my', (((e.clientY - r.top) / r.height) * 2 - 1).toFixed(3));
-    }, { passive: true });
-    hero.addEventListener('pointerleave', () => { heroBg.style.setProperty('--mx', 0); heroBg.style.setProperty('--my', 0); });
-  }
-
-  /* ---------- journey: details toggles ---------- */
-  $$('.step .more').forEach(btn => {
-    const fold = document.getElementById(btn.getAttribute('aria-controls'));
-    const label = $('.more-t', btn);
-    btn.addEventListener('click', () => {
-      const open = btn.getAttribute('aria-expanded') !== 'true';
-      btn.setAttribute('aria-expanded', open);
-      fold.classList.toggle('open', open);
-      label.textContent = open ? 'Close' : 'Details';
+    glassForm.addEventListener(
+      "pointermove",
+      (e) => {
+        const r = glassForm.getBoundingClientRect();
+        glassForm.style.setProperty("--gx", (e.clientX - r.left).toFixed(0) + "px");
+        glassForm.style.setProperty("--gy", (e.clientY - r.top).toFixed(0) + "px");
+        glassForm.classList.add("spot");
+      },
+      { passive: true, signal },
+    );
+    glassForm.addEventListener("pointerleave", () => glassForm.classList.remove("spot"), {
+      signal,
     });
-  });
+  }
 
-  /* ---------- faq (single-open accordion) ---------- */
-  const qBtns = $$('#faqList .q button');
-  qBtns.forEach(b => b.addEventListener('click', () => {
-    const open = b.getAttribute('aria-expanded') !== 'true';
-    qBtns.forEach(o => { o.setAttribute('aria-expanded', o === b && open); document.getElementById(o.getAttribute('aria-controls')).classList.toggle('open', o === b && open); });
-  }));
+  /* ---------- hero: pointer-reactive depth ---------- */
+  if (heroBg && !reduced && fine) {
+    const hero = heroBg.parentElement;
+    if (hero) {
+      hero.addEventListener(
+        "pointermove",
+        (e) => {
+          const r = hero.getBoundingClientRect();
+          heroBg.style.setProperty("--mx", (((e.clientX - r.left) / r.width) * 2 - 1).toFixed(3));
+          heroBg.style.setProperty("--my", (((e.clientY - r.top) / r.height) * 2 - 1).toFixed(3));
+        },
+        { passive: true, signal },
+      );
+      hero.addEventListener(
+        "pointerleave",
+        () => {
+          heroBg.style.setProperty("--mx", "0");
+          heroBg.style.setProperty("--my", "0");
+        },
+        { signal },
+      );
+    }
+  }
 
-  /* ---------- projects: filter + last-card spans the row when the count is odd ---------- */
-  const cards = $$('.card'), fbs = $$('.filters button');
+  /* ---------- gallery filters ---------- */
+  const cards = $$(".card");
+  const fbs = $$(".filters button");
   const layoutCards = () => {
-    const vis = cards.filter(c => !c.hidden);
-    cards.forEach(c => c.removeAttribute('data-wide'));
-    if (vis.length > 1 && vis.length % 2 === 1) vis[vis.length - 1].setAttribute('data-wide', '');
+    const vis = cards.filter((c) => !c.hidden);
+    cards.forEach((c) => c.removeAttribute("data-wide"));
+    if (vis.length > 1 && vis.length % 2 === 1) vis[vis.length - 1].setAttribute("data-wide", "");
   };
   layoutCards();
-  fbs.forEach(b => b.addEventListener('click', () => {
-    fbs.forEach(x => x.setAttribute('aria-pressed', x === b));
-    const f = b.dataset.filter;
-    cards.forEach(c => { c.hidden = f !== 'all' && !c.dataset.cat.split(' ').includes(f); });
-    layoutCards(); req();
-  }));
+  fbs.forEach((b) =>
+    b.addEventListener(
+      "click",
+      () => {
+        fbs.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+        const f = b.dataset.filter;
+        cards.forEach((c) => {
+          c.hidden = f !== "all" && !c.dataset.cat.split(" ").includes(f);
+        });
+        layoutCards();
+        req();
+      },
+      { signal },
+    ),
+  );
 
-  /* ---------- project cards: cursor spotlight ---------- */
-  if (!reduced && matchMedia('(hover:hover) and (pointer:fine)').matches) {
-    cards.forEach(c => c.addEventListener('pointermove', e => {
-      const r = c.getBoundingClientRect();
-      c.style.setProperty('--mx', (e.clientX - r.left).toFixed(0) + 'px');
-      c.style.setProperty('--my', (e.clientY - r.top).toFixed(0) + 'px');
-    }, { passive: true }));
+  /* ---------- card spotlight ---------- */
+  if (!reduced && fine) {
+    cards.forEach((c) =>
+      c.addEventListener(
+        "pointermove",
+        (e) => {
+          const r = c.getBoundingClientRect();
+          c.style.setProperty("--mx", (e.clientX - r.left).toFixed(0) + "px");
+          c.style.setProperty("--my", (e.clientY - r.top).toFixed(0) + "px");
+        },
+        { passive: true, signal },
+      ),
+    );
   }
 
-  /* ---------- pointer effects (fine pointers only) ---------- */
+  /* ---------- pointer cursor & magnetic buttons ---------- */
+  let bubble = null;
   if (fine && !reduced) {
-    const bubble = document.createElement('div');
-    bubble.className = 'cursor'; bubble.setAttribute('aria-hidden', 'true');
+    bubble = document.createElement("div");
+    bubble.className = "cursor";
+    bubble.setAttribute("aria-hidden", "true");
     document.body.append(bubble);
-    let tx = 0, ty = 0, cx = 0, cy = 0, raf = 0, shown = false;
+    let tx = 0;
+    let ty = 0;
+    let cx = 0;
+    let cy = 0;
+    let raf = 0;
+    let shown = false;
     const loop = () => {
-      cx += (tx - cx) * .2; cy += (ty - cy) * .2;
-      bubble.style.translate = cx.toFixed(1) + 'px ' + cy.toFixed(1) + 'px';
-      raf = shown || Math.abs(tx - cx) > .5 || Math.abs(ty - cy) > .5 ? requestAnimationFrame(loop) : 0;
+      if (signal.aborted) return;
+      cx += (tx - cx) * 0.2;
+      cy += (ty - cy) * 0.2;
+      bubble.style.translate = cx.toFixed(1) + "px " + cy.toFixed(1) + "px";
+      raf = shown || Math.abs(tx - cx) > 0.5 || Math.abs(ty - cy) > 0.5 ? trackRaf(loop) : 0;
     };
-    $$('.media[data-cursor]').forEach(m => {
-      m.addEventListener('mouseenter', e => { bubble.textContent = m.dataset.cursor; tx = cx = e.clientX; ty = cy = e.clientY; shown = true; bubble.classList.add('show'); if (!raf) raf = requestAnimationFrame(loop); });
-      m.addEventListener('mousemove', e => { tx = e.clientX; ty = e.clientY; });
-      m.addEventListener('mouseleave', () => { shown = false; bubble.classList.remove('show'); });
+    $$(".media[data-cursor]").forEach((m) => {
+      m.addEventListener(
+        "mouseenter",
+        (e) => {
+          bubble.textContent = m.dataset.cursor;
+          tx = cx = e.clientX;
+          ty = cy = e.clientY;
+          shown = true;
+          bubble.classList.add("show");
+          if (!raf) raf = trackRaf(loop);
+        },
+        { signal },
+      );
+      m.addEventListener(
+        "mousemove",
+        (e) => {
+          tx = e.clientX;
+          ty = e.clientY;
+        },
+        { signal },
+      );
+      m.addEventListener(
+        "mouseleave",
+        () => {
+          shown = false;
+          bubble.classList.remove("show");
+        },
+        { signal },
+      );
     });
-    addEventListener('scroll', () => { if (shown) { shown = false; bubble.classList.remove('show'); } }, { passive: true });
-
-    $$('[data-magnet]').forEach(el => {
-      el.addEventListener('mousemove', e => {
-        const r = el.getBoundingClientRect();
-        el.style.translate = ((e.clientX - r.left - r.width / 2) * .22).toFixed(1) + 'px ' + ((e.clientY - r.top - r.height / 2) * .3).toFixed(1) + 'px';
-      });
-      el.addEventListener('mouseleave', () => { el.style.translate = ''; });
+    addEventListener(
+      "scroll",
+      () => {
+        if (shown) {
+          shown = false;
+          bubble.classList.remove("show");
+        }
+      },
+      { passive: true, signal },
+    );
+    $$("[data-magnet]").forEach((el) => {
+      el.addEventListener(
+        "mousemove",
+        (e) => {
+          const r = el.getBoundingClientRect();
+          el.style.translate =
+            ((e.clientX - r.left - r.width / 2) * 0.22).toFixed(1) +
+            "px " +
+            ((e.clientY - r.top - r.height / 2) * 0.3).toFixed(1) +
+            "px";
+        },
+        { signal },
+      );
+      el.addEventListener(
+        "mouseleave",
+        () => {
+          el.style.translate = "";
+        },
+        { signal },
+      );
     });
   }
 
-  /* ---------- contact: validated mailto flow + copy ---------- */
-  const form = $('#contactForm'), ok = $('#formOk'), bad = $('#formBad');
-  if (form) {
-    const rules = {
-      name: v => v.trim().length >= 2 || 'Please enter your name.',
-      email: v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) || 'Please enter a valid email.',
-      subject: v => v.trim().length >= 3 || 'Please add a subject.',
-      message: v => v.trim().length >= 10 || 'Message should be at least 10 characters.'
-    };
-    const check = el => {
-      const r = rules[el.name](el.value), f = el.closest('.f');
-      f.classList.toggle('bad', r !== true);
-      $('.err', f).textContent = r === true ? '' : r;
-      el.setAttribute('aria-invalid', r !== true);
-      return r === true;
-    };
-    const fields = $$('input,textarea', form);
-    fields.forEach(el => el.addEventListener('blur', () => check(el)));
-    form.addEventListener('submit', e => {
-      e.preventDefault(); ok.hidden = bad.hidden = true;
-      if (!fields.map(check).every(Boolean)) {
-        bad.textContent = 'Please fix the highlighted fields.'; bad.hidden = false;
-        fields.find(f => f.getAttribute('aria-invalid') === 'true').focus(); return;
-      }
-      const d = Object.fromEntries(new FormData(form));
-      location.href = `mailto:${TO}?subject=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(`${d.message}\n\n— ${d.name} (${d.email})`)}`;
-      ok.hidden = false; form.reset();
-    });
-  }
-  const copyBtn = $('#copyMail');
-  if (copyBtn) copyBtn.addEventListener('click', async () => {
-    let done = false;
-    try { await navigator.clipboard.writeText(TO); done = true; } catch (e) {}
-    if (!done) { const s = getSelection(), r = document.createRange(); r.selectNodeContents($('.c-mail')); s.removeAllRanges(); s.addRange(r); }
-    copyBtn.textContent = done ? 'Copied ✓' : 'Press Ctrl/⌘ + C';
-    setTimeout(() => { copyBtn.textContent = 'Copy'; }, 2000);
-  });
+  const yr = $("#year");
+  if (yr) yr.textContent = String(new Date().getFullYear());
 
-  const yr = $('#year'); if (yr) yr.textContent = new Date().getFullYear();
-
-  /* ---------- boot ---------- */
   runLoader();
+
+  return function cleanup() {
+    ac.abort();
+    intervals.forEach((id) => clearInterval(id));
+    timeouts.forEach((id) => clearTimeout(id));
+    rafIds.forEach((id) => cancelAnimationFrame(id));
+    rafIds = [];
+    observers.forEach((o) => o.disconnect());
+    if (bubble) bubble.remove();
+    restoreSplit.forEach((fn) => fn());
+    document.body.classList.remove("lock");
+    root.classList.remove("js", "ready", "booted", "failsafe", "scrolled");
+  };
 }

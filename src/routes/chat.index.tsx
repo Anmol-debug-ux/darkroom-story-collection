@@ -1,16 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ChatWorkspace } from "@/components/site/chat-workspace";
+
 export const Route = createFileRoute("/chat/")({
   head: () => ({
     meta: [
-      { title: "AI Chat — Anmol Srivastava" },
+      { title: "AI Chat — Asai" },
       {
         name: "description",
         content:
-          "Talk with Anmol’s Gemini-powered AI assistant about creative work, automation and more.",
+          "Talk with the Asai Gemini-powered AI assistant about Anmol’s projects, creative work, and automation.",
       },
-      { property: "og:title", content: "AI Chat — Anmol Srivastava" },
-      { property: "og:description", content: "A creative conversation with Anmol’s AI assistant." },
+      { property: "og:title", content: "AI Chat — Asai" },
+      { property: "og:description", content: "A creative conversation with Asai’s AI assistant." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

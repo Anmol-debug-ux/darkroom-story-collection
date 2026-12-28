@@ -6,7 +6,7 @@ export const chatInput = z.object({
     .min(1)
     .max(200),
 });
-export const CHAT_MODEL = "gemini-3.5-flash";
+export const CHAT_MODEL = "gemini-3.6-flash";
 export type ChatEvent =
   { type: "text"; text: string } | { type: "done" } | { type: "error"; message: string };
 export function providerError(status: number): string {

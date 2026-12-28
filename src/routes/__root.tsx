@@ -16,7 +16,7 @@ import { SiteProvider } from "@/components/site/overlays";
 import { SmoothScroll } from "@/components/site/smooth";
 import { FilmChrome } from "@/components/site/chrome";
 import { Cursor } from "@/components/site/fx";
-import { ChatSession } from '@/lib/chat-session';
+import { ChatSession } from "@/lib/chat-session";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -86,9 +86,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Anmol Srivastava — AI Creative Automation Specialist" },
-      { name: "description", content: "AI artist and creative automation specialist." },
-      { name: "author", content: "Anmol Srivastava" },
+      { title: "Asai — Anmol Srivastava | AI Creative Automation Specialist" },
+      {
+        name: "description",
+        content:
+          "Asai — AI creative production, automation systems, and shipped web & mobile products by Anmol Srivastava.",
+      },
+      { property: "og:title", content: "Asai — Anmol Srivastava" },
+      {
+        property: "og:description",
+        content: "Creative direction, AI production, and full-stack automation systems by Asai.",
+      },
+      { name: "author", content: "Asai · Anmol Srivastava" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "theme-color", content: "#090909" },
@@ -98,7 +107,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Anton&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Caveat+Brush&family=Bebas+Neue&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Anton&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Caveat+Brush&family=Bebas+Neue&display=swap",
+      },
     ],
   }),
   shellComponent: RootShell,
@@ -110,10 +122,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 function CinematicNotFound() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
-      <span className="timecode">SCENE 404 — MISSING REEL</span>
+      <span className="timecode">SCENE 404 — ASAI</span>
       <h1 className="font-display mt-6 text-[30vw] text-gold-grad md:text-[14rem]">404</h1>
-      <p className="max-w-md text-muted-foreground">This scene was cut in the edit. Let's get you back to the reel.</p>
-      <Link to="/" className="mt-8 rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">Back to the reel</Link>
+      <p className="max-w-md text-muted-foreground">
+        This scene was cut in the edit. Let's get you back to Asai.
+      </p>
+      <Link
+        to="/"
+        className="mt-8 rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground"
+      >
+        Back to Asai
+      </Link>
     </div>
   );
 }
@@ -141,12 +160,24 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <SiteProvider>
         <ChatSession>
-        {pathname !== "/" && !pathname.startsWith('/chat') && <><SmoothScroll /><FilmChrome /><Cursor /></>}
-        <AnimatePresence mode="wait">
-          <motion.div key={pathname} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
-            <Outlet />
-          </motion.div>
-        </AnimatePresence>
+          {pathname !== "/" && !pathname.startsWith("/chat") && !pathname.startsWith("/admin") && (
+            <>
+              <SmoothScroll />
+              <FilmChrome />
+              <Cursor />
+            </>
+          )}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={pathname}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.35 }}
+            >
+              <Outlet />
+            </motion.div>
+          </AnimatePresence>
         </ChatSession>
         <Toaster theme="dark" position="bottom-center" />
       </SiteProvider>

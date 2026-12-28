@@ -1,26 +1,44 @@
-# Darkroom Story Collection
+# Asai
 
-Implement exactly the screenshot and nothing else
+**Asai** is the creative & AI engineering portfolio of **Anmol Srivastava** — showcasing AI creative production, automation systems, full-stack web apps, mobile engineering, and the **QuantXplore** ecosystem.
 
-This project was built with [Lovable](https://lovable.dev).
+- **Live site:** https://asaiprod.vercel.app
+- **Stack:** TanStack Start, React 19, Vite, Tailwind CSS v4, TypeScript, Firebase (Auth + Cloud Firestore), Gemini API
+- **Host:** Vercel
 
-**Live app**: https://darkroom-story-collection.lovable.app
-
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/ff9d45b2-5e3f-4bdd-a4c8-f96def0325a1).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## Local Development
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+npm install
 npm run dev
 ```
+
+## Verification
+
+```sh
+npm test
+npm run lint
+npm run build
+```
+
+## Environment Variables
+
+Copy `.env.example` to `.env.local` (and add the same variables on Vercel):
+
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_STORAGE_BUCKET`
+- `VITE_FIREBASE_MESSAGING_SENDER_ID`
+- `VITE_FIREBASE_APP_ID`
+- `VITE_FIREBASE_DATABASE_ID` *(if using a named Firestore Enterprise database)*
+- `VITE_ADMIN_EMAIL` *(defaults to `srivasanmolrj@gmail.com`)*
+- `GEMINI_API_KEY` *(server-only — enables `/api/chat` with Google Gemini)*
+- `GEMINI_MODEL` *(optional — defaults to `gemini-3.6-flash`)*
+
+## Firebase Backend
+
+- `inquiries` — contact form submissions (validated public create; admin-only read/update/delete)
+- `projects` — dynamic featured projects managed from `/admin`
+- `youtubeChannels` & `youtubeVideos` — QuantXplore channel metadata & Shorts managed from `/admin`
+- `/admin` — Firebase Auth protected studio dashboard

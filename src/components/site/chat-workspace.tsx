@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { ChatStatus, UIMessage } from "ai";
 import { ArrowLeft, Plus, Trash2, Copy, RotateCcw } from "lucide-react";
@@ -45,76 +45,81 @@ export function ChatWorkspace({ threadId }: { threadId?: string }) {
     input.current?.focus();
     return () => abort.current?.abort();
   }, []);
-  function commit(next: UIMessage[]) {
-    setMessages(next);
-    if (threadId)
-      update({
-        id: threadId,
-        title:
-          textOf(next.find((m) => m.role === "user") ?? { id: "", role: "user", parts: [] }).slice(
-            0,
-            48,
-          ) || "New conversation",
-        messages: next,
-      });
-  }
-  async function answer(history: UIMessage[]) {
-    if (!threadId || busy) return;
-    setError("");
-    setStatus("submitted");
-    input.current?.focus();
-    const controller = new AbortController();
-    abort.current = controller;
-    const reply: UIMessage = { id: crypto.randomUUID(), role: "assistant", parts: [] };
-    let next = history;
-    let received = false;
-    try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        signal: controller.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: history.map((m) => ({ role: m.role, text: textOf(m) })).filter((m) => m.text),
-        }),
-      });
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(
-          typeof data.message === "string" ? data.message : "Gemini could not answer. Try again.",
-        );
-      }
-      if (!response.body) throw new Error("Gemini returned no answer.");
-      let completed = false;
-      for await (const line of readSSE(response.body)) {
-        const event: ChatEvent = JSON.parse(line);
-        if (event.type === "error") throw new Error(event.message);
-        if (event.type === "done") {
-          completed = true;
-          continue;
-        }
-        if (event.type === "text") {
-          received = true;
-          setStatus("streaming");
-          reply.parts = [{ type: "text", text: textOf(reply) + event.text }];
-          next = [...history, { ...reply }];
-          commit(next);
-        }
-      }
-      if (!completed) throw new Error("The answer was interrupted. You can try again.");
-      setStatus("ready");
-    } catch (err) {
-      if (controller.signal.aborted) {
-        setStatus("ready");
-      } else {
-        setError(err instanceof Error ? err.message : "Connection interrupted. Try again.");
-        setStatus("error");
-      }
-      if (!received) commit(history);
-    } finally {
-      abort.current = null;
+  const commit = useCallback(
+    (next: UIMessage[]) => {
+      setMessages(next);
+      if (threadId)
+        update({
+          id: threadId,
+          title:
+            textOf(
+              next.find((m) => m.role === "user") ?? { id: "", role: "user", parts: [] },
+            ).slice(0, 48) || "New conversation",
+          messages: next,
+        });
+    },
+    [threadId, update],
+  );
+  const answer = useCallback(
+    async (history: UIMessage[]) => {
+      if (!threadId || busy) return;
+      setError("");
+      setStatus("submitted");
       input.current?.focus();
-    }
-  }
+      const controller = new AbortController();
+      abort.current = controller;
+      const reply: UIMessage = { id: crypto.randomUUID(), role: "assistant", parts: [] };
+      let next = history;
+      let received = false;
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          signal: controller.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: history.map((m) => ({ role: m.role, text: textOf(m) })).filter((m) => m.text),
+          }),
+        });
+        if (!response.ok) {
+          const data = await response.json();
+          throw new Error(
+            typeof data.message === "string" ? data.message : "Gemini could not answer. Try again.",
+          );
+        }
+        if (!response.body) throw new Error("Gemini returned no answer.");
+        let completed = false;
+        for await (const line of readSSE(response.body)) {
+          const event: ChatEvent = JSON.parse(line);
+          if (event.type === "error") throw new Error(event.message);
+          if (event.type === "done") {
+            completed = true;
+            continue;
+          }
+          if (event.type === "text") {
+            received = true;
+            setStatus("streaming");
+            reply.parts = [{ type: "text", text: textOf(reply) + event.text }];
+            next = [...history, { ...reply }];
+            commit(next);
+          }
+        }
+        if (!completed) throw new Error("The answer was interrupted. You can try again.");
+        setStatus("ready");
+      } catch (err) {
+        if (controller.signal.aborted) {
+          setStatus("ready");
+        } else {
+          setError(err instanceof Error ? err.message : "Connection interrupted. Try again.");
+          setStatus("error");
+        }
+        if (!received) commit(history);
+      } finally {
+        abort.current = null;
+        input.current?.focus();
+      }
+    },
+    [threadId, busy, commit],
+  );
   function send(text: string) {
     if (!text.trim() || busy) return;
     const user: UIMessage = {
@@ -210,11 +215,11 @@ export function ChatWorkspace({ threadId }: { threadId?: string }) {
       </aside>
       <main className="chat-main">
         <header className="chat-header">
-          <div className="chat-identity" aria-label="Anmol AI assistant">
-            as<span>.</span>
+          <div className="chat-identity" aria-label="Asai AI assistant">
+            Asai<span>.</span>
           </div>
           <div>
-            <h1>Anmol’s AI assistant</h1>
+            <h1>Asai AI assistant</h1>
             <span>GEMINI / FLASH</span>
           </div>
           <Button asChild variant="ghost" size="icon" title="Return to portfolio">
@@ -228,14 +233,14 @@ export function ChatWorkspace({ threadId }: { threadId?: string }) {
             {!messages.length && (
               <div className="chat-empty">
                 <div className="chat-identity large">
-                  as<span>.</span>
+                  Asai<span>.</span>
                 </div>
                 <h2>What’s on your mind?</h2>
                 <div className="chat-suggestions">
                   {[
-                    "Tell me about Anmol’s work",
+                    "Tell me about Asai’s recent projects",
+                    "How does QuantXplore AutoScheduler work?",
                     "Help me automate a workflow",
-                    "Brainstorm a creative project",
                   ].map((q) => (
                     <Button key={q} variant="outline" onClick={() => send(q)}>
                       {q}

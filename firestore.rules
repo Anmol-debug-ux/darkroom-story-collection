@@ -1,0 +1,367 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Asai Portfolio (asai-portfolio-2026)
+// ===============================================================
+//
+// Collection: inquiries
+// Document ID: Auto-generated ID (via addDoc)
+// Access: Public create (contact form), admin-only read/update/delete
+// Fields:
+//   - name: string (required, immutable, 2..100 chars) - submitter name
+//   - email: string (required, immutable, 5..254 chars, email regex) - submitter email (PII)
+//   - subject: string (required, immutable, 3..150 chars) - inquiry subject
+//   - message: string (required, immutable, 10..2000 chars) - inquiry message body (PII)
+//   - status: string (required, 'new' on create; enum ['new', 'read', 'replied', 'archived'] on update)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - adminNote: string (optional, update-only, 0..1000 chars) - internal admin note
+//
+// Collection: projects
+// Document ID: Slug ID (e.g., 'attendly', 'mantrastra-assessment')
+// Access: Public read (portfolio catalog), admin-only write
+// Fields:
+//   - title: string (required, 2..120 chars)
+//   - category: string (required, 2..80 chars)
+//   - year: string (required, 4..12 chars)
+//   - status: string (required, 2..40 chars)
+//   - summary: string (required, 10..600 chars)
+//   - points: list<string> (required, max 10 items, each 1..240 chars)
+//   - tags: list<string> (required, max 15 items, each 1..40 chars)
+//   - href: string (optional, max 500 chars, matches ^https?://.*)
+//   - linkLabel: string (optional, 0..40 chars)
+//   - repoUrl: string (optional, max 500 chars, matches ^https?://.*)
+//   - repoLabel: string (optional, 0..40 chars)
+//   - featured: bool (optional)
+//   - order: number (required, 0..1000)
+//
+// Collection: youtubeChannels
+// Document ID: Channel slug (e.g., 'quantxplore')
+// Access: Public read (channel info), admin-only write
+// Fields:
+//   - name: string (required, 2..120 chars)
+//   - handle: string (optional, 0..80 chars)
+//   - url: string (optional, max 500 chars, matches ^https?://.*)
+//   - tagline: string (required, 2..200 chars)
+//   - description: string (required, 2..2000 chars)
+//   - themes: list<string> (required, max 12 items, each 1..80 chars)
+//   - cadence: string (optional, 0..200 chars)
+//   - status: string (required, 2..200 chars)
+//   - stats: list<map> (optional, max 8 items, each { label: string 1..60, value: string 1..120 })
+//   - updatedAt: timestamp (optional)
+//
+// Collection: youtubeVideos
+// Document ID: Video ID/slug
+// Access: Public read (video catalog), admin-only write
+// Fields:
+//   - title: string (required, 2..160 chars)
+//   - url: string (required, max 500 chars, matches ^https?://.*)
+//   - description: string (required, 0..800 chars)
+//   - topic: string (optional, 0..80 chars)
+//   - publishedAt: string (optional, 0..60 chars)
+//   - duration: string (optional, 0..30 chars)
+//   - status: string (optional, 0..40 chars)
+//   - thumbnailUrl: string (optional, max 500 chars, matches ^https?://.*)
+//   - order: number (required, 0..1000)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request comes from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user is a verified admin.
+    // Authority comes strictly from trusted Auth token claims/email — never document data.
+    // Uses .get() so missing optional claims (e.g., no `admin` claim set yet) do not
+    // trigger an evaluation error when checking the verified bootstrap email branch.
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.get('email_verified', false) == true
+        && (
+          request.auth.token.get('admin', false) == true
+          || request.auth.token.get('email', '') == 'srivasanmolrj@gmail.com'
+        );
+    }
+
+    // Verify all required top-level fields exist on the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Verify no extraneous/undefined top-level fields exist on the resulting document
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Ensure specified fields were not added, removed, or modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate a string value is within [minLen, maxLen]
+    function isValidStringValue(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate a required string field on a map
+    function isValidString(data, field, minLen, maxLen) {
+      return field in data && isValidStringValue(data[field], minLen, maxLen);
+    }
+
+    // Validate an optional string field (valid if absent, or bounded string if present)
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidStringValue(data[field], minLen, maxLen);
+    }
+
+    // Validate email format and RFC length bounds
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 254
+        && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    // Validate http/https URL format with length bound against payload bloat
+    function isValidUrl(url) {
+      return url is string
+        && url.size() <= 500
+        && url.matches('^https?://.*');
+    }
+
+    // Validate an optional URL field
+    function isValidOptionalUrl(data, field) {
+      return !(field in data) || isValidUrl(data[field]);
+    }
+
+    // Validate a numeric field is within [minVal, maxVal] (also rejects NaN/Infinity)
+    function isValidNumberInRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    // Validate a single list element if the index exists (short-circuits when out of bounds)
+    function isValidListItemString(list, index, minLen, maxLen) {
+      return list.size() <= index || isValidStringValue(list[index], minLen, maxLen);
+    }
+
+    // Validate a list of up to 10 bounded strings (projects.points)
+    function isValidStringList10(list, minLen, maxLen) {
+      return list is list
+        && list.size() <= 10
+        && isValidListItemString(list, 0, minLen, maxLen)
+        && isValidListItemString(list, 1, minLen, maxLen)
+        && isValidListItemString(list, 2, minLen, maxLen)
+        && isValidListItemString(list, 3, minLen, maxLen)
+        && isValidListItemString(list, 4, minLen, maxLen)
+        && isValidListItemString(list, 5, minLen, maxLen)
+        && isValidListItemString(list, 6, minLen, maxLen)
+        && isValidListItemString(list, 7, minLen, maxLen)
+        && isValidListItemString(list, 8, minLen, maxLen)
+        && isValidListItemString(list, 9, minLen, maxLen);
+    }
+
+    // Validate a list of up to 12 bounded strings (youtubeChannels.themes)
+    function isValidStringList12(list, minLen, maxLen) {
+      return list is list
+        && list.size() <= 12
+        && isValidListItemString(list, 0, minLen, maxLen)
+        && isValidListItemString(list, 1, minLen, maxLen)
+        && isValidListItemString(list, 2, minLen, maxLen)
+        && isValidListItemString(list, 3, minLen, maxLen)
+        && isValidListItemString(list, 4, minLen, maxLen)
+        && isValidListItemString(list, 5, minLen, maxLen)
+        && isValidListItemString(list, 6, minLen, maxLen)
+        && isValidListItemString(list, 7, minLen, maxLen)
+        && isValidListItemString(list, 8, minLen, maxLen)
+        && isValidListItemString(list, 9, minLen, maxLen)
+        && isValidListItemString(list, 10, minLen, maxLen)
+        && isValidListItemString(list, 11, minLen, maxLen);
+    }
+
+    // Validate a list of up to 15 bounded strings (projects.tags)
+    function isValidStringList15(list, minLen, maxLen) {
+      return list is list
+        && list.size() <= 15
+        && isValidListItemString(list, 0, minLen, maxLen)
+        && isValidListItemString(list, 1, minLen, maxLen)
+        && isValidListItemString(list, 2, minLen, maxLen)
+        && isValidListItemString(list, 3, minLen, maxLen)
+        && isValidListItemString(list, 4, minLen, maxLen)
+        && isValidListItemString(list, 5, minLen, maxLen)
+        && isValidListItemString(list, 6, minLen, maxLen)
+        && isValidListItemString(list, 7, minLen, maxLen)
+        && isValidListItemString(list, 8, minLen, maxLen)
+        && isValidListItemString(list, 9, minLen, maxLen)
+        && isValidListItemString(list, 10, minLen, maxLen)
+        && isValidListItemString(list, 11, minLen, maxLen)
+        && isValidListItemString(list, 12, minLen, maxLen)
+        && isValidListItemString(list, 13, minLen, maxLen)
+        && isValidListItemString(list, 14, minLen, maxLen);
+    }
+
+    // Validate a single youtubeChannels.stats entry { label, value }
+    function isValidStatsItem(item) {
+      return item is map
+        && item.keys().hasOnly(['label', 'value'])
+        && item.keys().hasAll(['label', 'value'])
+        && isValidStringValue(item.label, 1, 60)
+        && isValidStringValue(item.value, 1, 120);
+    }
+
+    function isValidStatsListItem(list, index) {
+      return list.size() <= index || isValidStatsItem(list[index]);
+    }
+
+    // Validate optional youtubeChannels.stats list (max 8 entries)
+    function isValidOptionalStatsList(data) {
+      return !('stats' in data)
+        || (
+          data.stats is list
+          && data.stats.size() <= 8
+          && isValidStatsListItem(data.stats, 0)
+          && isValidStatsListItem(data.stats, 1)
+          && isValidStatsListItem(data.stats, 2)
+          && isValidStatsListItem(data.stats, 3)
+          && isValidStatsListItem(data.stats, 4)
+          && isValidStatsListItem(data.stats, 5)
+          && isValidStatsListItem(data.stats, 6)
+          && isValidStatsListItem(data.stats, 7)
+        );
+    }
+
+    // ===============================================================
+    // Domain Validators (used in both create and update)
+    // ===============================================================
+
+    function isValidInquiryCreate(data) {
+      return hasOnlyAllowedFields(['name', 'email', 'subject', 'message', 'status', 'createdAt'])
+        && hasRequiredFields(['name', 'email', 'subject', 'message', 'status', 'createdAt'])
+        && isValidString(data, 'name', 2, 100)
+        && isValidEmail(data.email)
+        && isValidString(data, 'subject', 3, 150)
+        && isValidString(data, 'message', 10, 2000)
+        && data.status is string
+        && data.status == 'new'
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function isValidInquiryUpdate(data) {
+      return hasOnlyAllowedFields(['name', 'email', 'subject', 'message', 'status', 'createdAt', 'adminNote'])
+        && hasRequiredFields(['name', 'email', 'subject', 'message', 'status', 'createdAt'])
+        && areImmutableFieldsUnchanged(['name', 'email', 'subject', 'message', 'createdAt'])
+        && data.status is string
+        && data.status in ['new', 'read', 'replied', 'archived']
+        && isValidOptionalString(data, 'adminNote', 0, 1000);
+    }
+
+    function isValidProject(data) {
+      return hasOnlyAllowedFields([
+          'title', 'category', 'year', 'status', 'summary', 'points', 'tags',
+          'href', 'linkLabel', 'repoUrl', 'repoLabel', 'featured', 'order'
+        ])
+        && hasRequiredFields([
+          'title', 'category', 'year', 'status', 'summary', 'points', 'tags', 'order'
+        ])
+        && isValidString(data, 'title', 2, 120)
+        && isValidString(data, 'category', 2, 80)
+        && isValidString(data, 'year', 4, 12)
+        && isValidString(data, 'status', 2, 40)
+        && isValidString(data, 'summary', 10, 600)
+        && isValidStringList10(data.points, 1, 240)
+        && isValidStringList15(data.tags, 1, 40)
+        && isValidOptionalUrl(data, 'href')
+        && isValidOptionalString(data, 'linkLabel', 0, 40)
+        && isValidOptionalUrl(data, 'repoUrl')
+        && isValidOptionalString(data, 'repoLabel', 0, 40)
+        && (!('featured' in data) || data.featured is bool)
+        && isValidNumberInRange(data.order, 0, 1000);
+    }
+
+    function isValidYouTubeChannel(data) {
+      return hasOnlyAllowedFields([
+          'name', 'handle', 'url', 'tagline', 'description',
+          'themes', 'cadence', 'status', 'stats', 'updatedAt'
+        ])
+        && hasRequiredFields([
+          'name', 'tagline', 'description', 'themes', 'status'
+        ])
+        && isValidString(data, 'name', 2, 120)
+        && isValidOptionalString(data, 'handle', 0, 80)
+        && isValidOptionalUrl(data, 'url')
+        && isValidString(data, 'tagline', 2, 200)
+        && isValidString(data, 'description', 2, 2000)
+        && isValidStringList12(data.themes, 1, 80)
+        && isValidOptionalString(data, 'cadence', 0, 200)
+        && isValidString(data, 'status', 2, 200)
+        && isValidOptionalStatsList(data)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidYouTubeVideo(data) {
+      return hasOnlyAllowedFields([
+          'title', 'url', 'description', 'topic', 'publishedAt',
+          'duration', 'status', 'thumbnailUrl', 'order'
+        ])
+        && hasRequiredFields([
+          'title', 'url', 'description', 'order'
+        ])
+        && isValidString(data, 'title', 2, 160)
+        && isValidUrl(data.url)
+        && isValidString(data, 'description', 0, 800)
+        && isValidOptionalString(data, 'topic', 0, 80)
+        && isValidOptionalString(data, 'publishedAt', 0, 60)
+        && isValidOptionalString(data, 'duration', 0, 30)
+        && isValidOptionalString(data, 'status', 0, 40)
+        && isValidOptionalUrl(data, 'thumbnailUrl')
+        && isValidNumberInRange(data.order, 0, 1000);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Public contact form submissions; strictly admin-only for reads/updates/deletes (contains PII)
+    match /inquiries/{inquiryId} {
+      allow create: if isValidInquiryCreate(request.resource.data);
+      allow read: if isAdmin();
+      allow update: if isAdmin() && isValidInquiryUpdate(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Portfolio shipped projects (explicitly public read; admin-only writes)
+    match /projects/{projectId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidProject(request.resource.data);
+      allow update: if isAdmin() && isValidProject(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // YouTube channel metadata (explicitly public read; admin-only writes)
+    match /youtubeChannels/{channelId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidYouTubeChannel(request.resource.data);
+      allow update: if isAdmin() && isValidYouTubeChannel(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // YouTube video catalog (explicitly public read; admin-only writes)
+    match /youtubeVideos/{videoId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidYouTubeVideo(request.resource.data);
+      allow update: if isAdmin() && isValidYouTubeVideo(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Default deny all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

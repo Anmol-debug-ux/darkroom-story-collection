@@ -1,1 +1,1 @@
-export function bootNightMotion(email: string): void;
+export function bootNightMotion(): () => void;
