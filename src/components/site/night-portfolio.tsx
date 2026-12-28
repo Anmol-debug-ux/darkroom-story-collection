@@ -670,7 +670,7 @@ export function NightPortfolio() {
               ))}
             </div>
 
-            <div className="films-sub" data-reveal>
+            <div className="films-sub">
               <div className="films-sub-head">
                 <div>
                   <p className="mono" style={{ color: "var(--accent)", marginBottom: ".4rem" }}>
